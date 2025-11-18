@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ローン・リスク ダッシュボード</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+</head>
+<body>
+<header class="header">
+    <div>
+        <h1>ローン・リスク ダッシュボード</h1>
+        <small>サンプル : Spring Boot + Vue 3</small>
+    </div>
+    <div class="header-meta">
+        <small id="clock"></small>
+    </div>
+</header>
+
+<main id="app" class="dashboard">
+    <section class="filters">
+        <label>
+            顧客名（部分一致）
+            <input type="text" v-model="filters.keyword" placeholder="例）山田 / ABC">
+        </label>
+
+        <label>
+            ステータス
+            <select v-model="filters.status">
+                <option value="">（すべて）</option>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="DELINQUENT">DELINQUENT</option>
+                <option value="CLOSED">CLOSED</option>
+            </select>
+        </label>
+
+        <label>
+            リスクレベル
+            <select v-model="filters.riskLevel">
+                <option value="">（すべて）</option>
+                <option value="LOW">LOW</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HIGH">HIGH</option>
+            </select>
+        </label>
+
+        <div>
+            <button @click="toggleAmountSort">
+                金額ソート
+            </button>
+            <div class="sort-indicator">
+                並び順:
+                <span v-if="sort.amount === 'ASC'">昇順</span>
+                <span v-else-if="sort.amount === 'DESC'">降順</span>
+                <span v-else>なし</span>
+            </div>
+        </div>
+
+        <button class="secondary" @click="resetFilters">
+            条件クリア
+        </button>
+    </section>
+
+    <section class="table-wrapper">
+        <table>
+            <thead>
+            <tr>
+                <th>ID</th>
+                <th>顧客</th>
+                <th>商品</th>
+                <th>金額</th>
+                <th>ステータス</th>
+                <th>リスク</th>
+                <th>リスクコメント（概要）</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr v-for="loan in visibleLoans"
+                :key="loan.id"
+                @click="selectLoan(loan)"
+            >
+                <td>{{ loan.id }}</td>
+                <td>
+                    <div class="customer-name">{{ loan.customer.name }}</div>
+                    <div class="segment">
+                        {{ loan.customer.segment }} /
+                        スコア: {{ loan.customer.riskScore ?? '-' }}
+                    </div>
+                </td>
+                <td>{{ loan.product }}</td>
+                <td class="amount-cell">
+                    {{ formatAmount(loan.amount) }} 円
+                </td>
+                <td>
+                    <span class="status-pill" :class="'status-' + loan.status">
+                        {{ loan.status }}
+                    </span>
+                </td>
+                <td>
+                    <span class="badge"
+                          :class="riskBadgeClass(loan.riskLevel)">
+                        {{ loan.riskLevel }}
+                    </span>
+                </td>
+                <td>
+                    {{ shortComment(loan.riskComment) }}
+                </td>
+            </tr>
+            <tr v-if="visibleLoans.length === 0">
+                <td colspan="7" class="empty-row">
+                    条件に一致するデータがありません。
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="detail-panel-wrapper">
+        <transition name="slide-fade">
+            <div v-if="selectedLoan" class="detail-panel">
+                <div class="detail-main">
+                    <div class="detail-title">
+                        <div>
+                            <h2>
+                                {{ selectedLoan.customer.name }}
+                                <span style="font-size: 11px; color:#9ca3af;">
+                                    / {{ selectedLoan.product }}
+                                </span>
+                            </h2>
+                            <span>
+                                ID: {{ selectedLoan.id }} /
+                                ステータス:
+                                <span class="status-pill"
+                                      :class="'status-' + selectedLoan.status">
+                                    {{ selectedLoan.status }}
+                                </span>
+                            </span>
+                        </div>
+                        <div>
+                            <span class="badge"
+                                  :class="riskBadgeClass(editingRisk.level)">
+                                {{ editingRisk.level }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="detail-grid">
+                        <label>セグメント</label>
+                        <div>{{ selectedLoan.customer.segment }}</div>
+
+                        <label>リスクスコア</label>
+                        <div>{{ selectedLoan.customer.riskScore ?? '-' }}</div>
+
+                        <label>金額</label>
+                        <div>{{ formatAmount(selectedLoan.amount) }} 円</div>
+
+                        <label>ステータス</label>
+                        <div>{{ selectedLoan.status }}</div>
+                    </div>
+                </div>
+
+                <div class="detail-sidebar">
+                    <h3>リスク評価の更新</h3>
+
+                    <label>リスクレベル</label>
+                    <select v-model="editingRisk.level">
+                        <option value="LOW">LOW</option>
+                        <option value="MEDIUM">MEDIUM</option>
+                        <option value="HIGH">HIGH</option>
+                    </select>
+
+                    <label>リスクコメント</label>
+                    <textarea v-model="editingRisk.comment"
+                              placeholder="例：延滞 2 ヶ月目。収入確認が必要 等"></textarea>
+
+                    <div class="detail-actions">
+                        <button class="btn btn-outline" @click="closeDetail">
+                            閉じる
+                        </button>
+                        <button class="btn btn-primary"
+                                :disabled="saving"
+                                @click="saveRisk">
+                            <span v-if="saving">保存中...</span>
+                            <span v-else>リスク情報を更新</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </transition>
+    </section>
+</main>
+
+<script>
+    const { createApp, ref, computed, onMounted, watch } = Vue;
+
+    createApp({
+        setup() {
+            const loans = ref([]);
+            const filters = ref({
+                keyword: '',
+                status: '',
+                riskLevel: ''
+            });
+            const sort = ref({
+                amount: null
+            });
+
+            const selectedLoan = ref(null);
+            const editingRisk = ref({
+                level: 'LOW',
+                comment: ''
+            });
+            const saving = ref(false);
+
+            const loadLoans = async () => {
+                const res = await fetch('/api/loans');
+                const data = await res.json();
+                loans.value = data;
+            };
+
+            const resetFilters = () => {
+                filters.value.keyword = '';
+                filters.value.status = '';
+                filters.value.riskLevel = '';
+                sort.value.amount = null;
+            };
+
+            const toggleAmountSort = () => {
+                if (sort.value.amount === null) {
+                    sort.value.amount = 'ASC';
+                } else if (sort.value.amount === 'ASC') {
+                    sort.value.amount = 'DESC';
+                } else {
+                    sort.value.amount = null;
+                }
+            };
+
+            const filteredLoans = computed(() => {
+                const keyword = filters.value.keyword.trim().toLowerCase();
+                const status = filters.value.status;
+                const risk = filters.value.riskLevel;
+
+                return loans.value.filter(l => {
+                    let ok = true;
+                    if (keyword) {
+                        const name = (l.customer?.name || '').toLowerCase();
+                        const product = (l.product || '').toLowerCase();
+                        ok = ok && (name.includes(keyword) || product.includes(keyword));
+                    }
+                    if (status) {
+                        ok = ok && l.status === status;
+                    }
+                    if (risk) {
+                        ok = ok && l.riskLevel === risk;
+                    }
+                    return ok;
+                });
+            });
+
+            const visibleLoans = computed(() => {
+                const arr = [...filteredLoans.value];
+                if (sort.value.amount === 'ASC') {
+                    arr.sort((a, b) => Number(a.amount) - Number(b.amount));
+                } else if (sort.value.amount === 'DESC') {
+                    arr.sort((a, b) => Number(b.amount) - Number(a.amount));
+                }
+                return arr;
+            });
+
+            const selectLoan = (loan) => {
+                selectedLoan.value = loan;
+                editingRisk.value = {
+                    level: loan.riskLevel,
+                    comment: loan.riskComment || ''
+                };
+            };
+
+            const closeDetail = () => {
+                selectedLoan.value = null;
+            };
+
+            const riskBadgeClass = (level) => {
+                const l = (level || '').toString().toLowerCase();
+                return {
+                    'badge-low': l === 'low',
+                    'badge-medium': l === 'medium',
+                    'badge-high': l === 'high'
+                };
+            };
+
+            const shortComment = (comment) => {
+                if (!comment) return '-';
+                return comment.length > 30 ? comment.slice(0, 30) + '…' : comment;
+            };
+
+            const formatAmount = (amount) => {
+                if (amount == null) return '-';
+                const num = Number(amount);
+                return num.toLocaleString('ja-JP', {
+                    minimumFractionDigits: 0
+                });
+            };
+
+            const saveRisk = async () => {
+                if (!selectedLoan.value) return;
+                saving.value = true;
+                try {
+                    const body = {
+                        riskLevel: editingRisk.value.level,
+                        riskComment: editingRisk.value.comment
+                    };
+                    const res = await fetch(`/api/loans/${selectedLoan.value.id}/risk`, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(body)
+                    });
+                    if (!res.ok) {
+                        alert('更新に失敗しました');
+                        return;
+                    }
+                    const updated = await res.json();
+
+                    const idx = loans.value.findIndex(l => l.id === updated.id);
+                    if (idx !== -1) {
+                        loans.value[idx] = {
+                            ...loans.value[idx],
+                            riskLevel: updated.riskLevel,
+                            riskComment: updated.riskComment
+                        };
+                    }
+                    selectedLoan.value = {
+                        ...selectedLoan.value,
+                        riskLevel: updated.riskLevel,
+                        riskComment: updated.riskComment
+                    };
+                } finally {
+                    saving.value = false;
+                }
+            };
+
+            watch(filters, () => {
+                selectedLoan.value = null;
+            }, { deep: true });
+
+            onMounted(() => {
+                loadLoans();
+
+                const clockEl = document.getElementById('clock');
+                const tick = () => {
+                    const now = new Date();
+                    const s = now.toLocaleString('ja-JP', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    });
+                    if (clockEl) {
+                        clockEl.textContent = '最終更新: ' + s;
+                    }
+                };
+                tick();
+                setInterval(tick, 1000);
+            });
+
+            return {
+                loans,
+                filters,
+                sort,
+                visibleLoans,
+                selectedLoan,
+                editingRisk,
+                saving,
+                resetFilters,
+                toggleAmountSort,
+                selectLoan,
+                closeDetail,
+                riskBadgeClass,
+                shortComment,
+                formatAmount,
+                saveRisk
+            };
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>
